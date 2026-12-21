@@ -1,0 +1,21 @@
+{
+  "expo": {
+    "name": "Water Log",
+    "slug": "water-log",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "app.buildapps.waterlog"
+    },
+    "android": {
+      "package": "app.buildapps.waterlog",
+      "permissions": []
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single"
+    }
+  }
+}
