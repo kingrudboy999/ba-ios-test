@@ -1,0 +1,63 @@
+name: iOS
+
+# Runs on GitHub's macOS runners (Xcode). On private repositories GitHub bills macOS minutes at 10x the Linux
+# rate; public repositories are free. Simulator builds need no Apple account; builds for real devices, .ipa files
+# and TestFlight need an Apple Developer Program membership and its signing files (not set up here).
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  simulator:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - name: Xcode
+        run: xcodebuild -version
+      - name: Pick an iPhone simulator
+        id: sim
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          d = json.load(sys.stdin)["devices"]
+          ios = sorted((k for k in d if ".iOS-" in k), key=lambda k: [int(x) for x in k.split(".iOS-")[1].split("-")], reverse=True)
+          print(next(x["udid"] for k in ios for x in d[k] if x["name"].startswith("iPhone")))')
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          xcrun simctl list devices available | grep "$UDID"
+      - name: Unit tests (iOS Simulator)
+        run: |
+          set -o pipefail
+          xcodebuild test -project iOSApp.xcodeproj -scheme iOSApp -destination "id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO | tee test.log
+      - name: Build for the simulator
+        run: |
+          set -o pipefail
+          xcodebuild build -project iOSApp.xcodeproj -scheme iOSApp -configuration Debug -sdk iphonesimulator \
+            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build CODE_SIGNING_ALLOWED=NO | tail -20
+      - name: Install, launch and screenshot on the simulator
+        run: |
+          UDID=${{ steps.sim.outputs.udid }}
+          APP=$(find build/Build/Products/Debug-iphonesimulator -maxdepth 1 -name '*.app' | head -1)
+          BID=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" "$APP"
+          xcrun simctl launch "$UDID" "$BID"
+          sleep 10
+          xcrun simctl spawn "$UDID" launchctl list | grep "UIKitApplication:$BID" || { echo "The app is not running after launch"; exit 1; }
+          echo "running: $BID"
+          xcrun simctl io "$UDID" screenshot screenshot.png
+          ditto -c -k --keepParent "$APP" simulator-app.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ios-simulator-app
+          path: |
+            simulator-app.zip
+            screenshot.png
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: test-log
+          path: test.log
